@@ -1615,6 +1615,8 @@
       "unlimited_placeholder": "0 = ilimitado",
       "performance": "Desempenho das transferências",
       "opening": "Abertura e método de transferência",
+      "open_on_connect": "Abrir SFTP ao conectar",
+      "open_on_connect_hint": "Abre automaticamente o navegador SFTP ao abrir um terminal SSH. O local segue a opção «Abrir SFTP em» acima. Conexões individuais ainda podem ativar separadamente.",
       "title": "Transferência de arquivos",
       "description": "Configure o comportamento e desempenho de transferências de arquivos.",
       "presentation": "Abrir SFTP em",

@@ -51,6 +51,10 @@ pub struct SftpSettings {
     // The default keeps existing installations neutral until the user chooses a surface.
     #[serde(default)]
     pub presentation: SftpPresentationPreference,
+    // Global opt-in: open the SFTP surface whenever an SSH terminal is opened.
+    // Per-connection open_sftp_on_connect and Ctrl-click still force a one-shot open.
+    #[serde(default)]
+    pub open_on_connect: bool,
     // The sidebar keeps flat/tree as a user preference; tabs always stay flat.
     #[serde(default)]
     pub sidebar_view_mode: SftpSidebarViewMode,
@@ -74,6 +78,7 @@ impl Default for SftpSettings {
     fn default() -> Self {
         Self {
             presentation: SftpPresentationPreference::Ask,
+            open_on_connect: false,
             sidebar_view_mode: SftpSidebarViewMode::Flat,
             sidebar_session_fraction: default_sftp_sidebar_session_fraction(),
             transfer_protocol: FileTransferProtocolPreference::Auto,

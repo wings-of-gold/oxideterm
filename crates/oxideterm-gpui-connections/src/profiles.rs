@@ -853,7 +853,9 @@ pub fn prepare_saved_ssh_open(
     open_sftp_override: bool,
 ) -> Option<(SavedSshOpen, bool)> {
     let connection = store.get(id)?;
-    let open_sftp = open_sftp_override || connection.options.open_sftp_on_connect;
+    let open_sftp = open_sftp_override
+        || connection.options.open_sftp_on_connect
+        || settings.sftp.open_on_connect;
     let config =
         oxideterm_session_adapter::ssh_config_from_saved_connection(store, settings, connection);
     let plan = match config {

@@ -382,7 +382,8 @@ impl WorkspaceApp {
     }
 
     /// `open_sftp_on_connect_override` is the Ctrl-click escape hatch; saved
-    /// connections otherwise follow their own per-connection setting.
+    /// connections otherwise follow their per-connection flag or the global
+    /// `sftp.open_on_connect` setting.
     pub(crate) fn open_saved_connection_with_sftp(
         &mut self,
         id: &str,

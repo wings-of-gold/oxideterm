@@ -1615,6 +1615,8 @@
       "unlimited_placeholder": "0 = 무제한",
       "performance": "전송 성능",
       "opening": "열기 및 전송 방식",
+      "open_on_connect": "연결 시 SFTP 자동 열기",
+      "open_on_connect_hint": "SSH 터미널을 열 때 SFTP 브라우저도 자동으로 엽니다. 표시 위치는 위의 「SFTP 열기 위치」 설정을 따릅니다. 개별 연결에서도 따로 켤 수 있습니다.",
       "title": "파일 전송",
       "description": "파일 전송 동작 및 성능을 구성합니다.",
       "presentation": "SFTP 열기 위치",

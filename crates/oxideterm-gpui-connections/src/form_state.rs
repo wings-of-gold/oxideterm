@@ -1553,7 +1553,8 @@ impl Default for NewConnectionForm {
             keep_alive_count_max: DEFAULT_SSH_KEEP_ALIVE_COUNT_MAX,
             keep_alive_count_max_text: DEFAULT_SSH_KEEP_ALIVE_COUNT_MAX.to_string(),
             dedicated_new_terminal_connection: false,
-            open_sftp_on_connect: false,
+            // New SSH profiles default to opening the SFTP surface with the terminal.
+            open_sftp_on_connect: true,
             ssh_channel_strategy: SshChannelStrategy::default(),
             x11_forwarding: ConnectionX11ForwardingOptions::default(),
             terminal: ConnectionTerminalOptions::default(),

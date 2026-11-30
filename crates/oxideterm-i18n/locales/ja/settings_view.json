@@ -1615,6 +1615,8 @@
       "unlimited_placeholder": "0 = 制限なし",
       "performance": "転送パフォーマンス",
       "opening": "開き方と転送方式",
+      "open_on_connect": "接続時に SFTP を自動で開く",
+      "open_on_connect_hint": "SSH ターミナルを開くときに SFTP ブラウザーも自動で開きます。表示場所は上の「SFTP の開き方」に従います。接続ごとの設定も引き続き有効です。",
       "title": "ファイル転送",
       "description": "ファイル転送の動作とパフォーマンスを設定します。",
       "presentation": "SFTP の表示先",

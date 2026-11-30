@@ -1615,6 +1615,8 @@
       "unlimited_placeholder": "0 = 不限速",
       "performance": "传输性能",
       "opening": "打开与传输方式",
+      "open_on_connect": "连接时自动打开 SFTP",
+      "open_on_connect_hint": "打开 SSH 终端时自动打开 SFTP 浏览器。打开位置遵循上方的「SFTP 打开位置」。单个连接仍可单独勾选。",
       "title": "文件传输",
       "description": "配置文件传输行为和性能。",
       "presentation": "SFTP 打开位置",

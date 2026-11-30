@@ -19,6 +19,13 @@ impl SettingsControls<'_> {
                 "settings_view.sftp.opening",
                 "",
                 self.separated_settings_rows(vec![
+                    self.bool_row(
+                        "settings_view.sftp.open_on_connect",
+                        "settings_view.sftp.open_on_connect_hint",
+                        settings.sftp.open_on_connect,
+                        |settings, enabled| settings.sftp.open_on_connect = enabled,
+                        cx,
+                    ),
                     self.setting_row(
                         "settings_view.sftp.presentation",
                         "settings_view.sftp.presentation_hint",

@@ -2004,7 +2004,8 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !open_sftp_on_connect {
+        // Global settings opt-in applies after per-connection and Ctrl-click flags.
+        if !open_sftp_on_connect && !self.settings_store.settings().sftp.open_on_connect {
             return;
         }
         let terminal_tab_id = self

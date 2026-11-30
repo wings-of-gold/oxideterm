@@ -1615,6 +1615,8 @@
       "unlimited_placeholder": "0 = unlimited",
       "performance": "Transfer Performance",
       "opening": "Opening & Transfer Method",
+      "open_on_connect": "Open SFTP when connecting",
+      "open_on_connect_hint": "Automatically open the SFTP browser when you open an SSH terminal. Where it appears follows the Open SFTP in setting above. Individual connections can still opt in separately.",
       "title": "File Transfer",
       "description": "Configure file transfer behavior and performance.",
       "presentation": "Open SFTP in",
