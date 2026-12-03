@@ -16,10 +16,10 @@ pub mod terminal_context;
 
 pub use cwd::{
     CurrentDirectoryEntry, CurrentDirectoryEntryKind, CurrentDirectoryKey, CurrentDirectoryScope,
-    CurrentDirectorySnapshot, CurrentDirectorySource, current_directory_cd_command,
-    current_directory_parent, current_directory_path_is_explicit, current_directory_report_command,
-    current_directory_shell_path_argument, list_local_current_directory,
-    sort_current_directory_entries,
+    CurrentDirectorySnapshot, CurrentDirectorySource, cwd_from_simple_pwd_output,
+    current_directory_cd_command, current_directory_parent, current_directory_path_is_explicit,
+    current_directory_report_command, current_directory_shell_path_argument, is_simple_pwd_command,
+    list_local_current_directory, sort_current_directory_entries,
 };
 pub use git::{
     GitActionPlan, GitBranchIdentity, GitBranchListOutcome, GitBranchReference, GitChangedPath,

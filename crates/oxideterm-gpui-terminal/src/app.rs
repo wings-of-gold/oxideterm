@@ -145,6 +145,8 @@ pub enum TerminalPaneEvent {
     BellActivity,
     // CWD payloads stay pane-owned; Workspace only recomputes the active metadata key.
     CurrentDirectoryChanged,
+    // A visible `pwd` resolved this pane's cwd; Workspace may point SFTP at it.
+    FollowSftpToCurrentDirectory,
     // Recording contents stay pane-owned; consumers only reschedule visible elapsed chrome.
     RecordingStatusChanged,
     // Session log contents and paths stay pane-owned; consumers only refresh log controls.
@@ -585,6 +587,8 @@ pub struct TerminalPane {
     cwd: Option<String>,
     cwd_source: Option<TerminalWorkingDirectorySource>,
     pending_cwd: Option<PendingTerminalCwd>,
+    // A submitted `pwd` waits for its visible output before updating cwd.
+    pending_pwd_command: Option<String>,
     cwd_host: Option<String>,
     cwd_shell_integration_status: TerminalCwdShellIntegrationStatus,
     shell_integration_status: ShellIntegrationStatus,
@@ -1427,6 +1431,7 @@ impl TerminalPane {
             cwd: None,
             cwd_source: None,
             pending_cwd: None,
+            pending_pwd_command: None,
             cwd_host: None,
             cwd_shell_integration_status,
             shell_integration_status: ShellIntegrationStatus {
@@ -1862,18 +1867,36 @@ impl TerminalPane {
     }
 
     pub fn can_sync_working_directory(&self) -> bool {
-        // SFTP can target an unfocused pane. Only submit to a recognized empty
-        // shell prompt, never append to a draft or feed a foreground program.
+        // SFTP injects a visible `cd` into an idle interactive shell line.
+        // Shell-integration prompt markers are optional: without them, an empty
+        // reconstructed input line on a normal primary-screen shell is enough.
+        // When integration is detected, stay at a known prompt so we never feed
+        // a foreground program or half-typed draft.
         let mode = self.terminal.lock().mode();
-        self.terminal_accepts_input()
-            && self.autosuggest_prompt_active
-            && self.history_input_available(mode)
-            && !self.input_tracker.untracked
-            && !self.input_tracker.recovered_from_screen
-            && self.input_tracker.value.is_empty()
-            && self.marked_text.is_none()
-            && self.paste_editor.is_none()
-            && self.tmux_prompt.is_none()
+        if !self.terminal_accepts_input()
+            || !shell_history_input_mode(mode)
+            || self.modem_prompt_active
+            || self.modem_transfer.is_some()
+            || self.trzsz_prompt_active
+            || self.ai_waiting_for_secret()
+            || self.input_tracker.untracked
+            || self.input_tracker.recovered_from_screen
+            || !self.input_tracker.value.is_empty()
+            || self.marked_text.is_some()
+            || self.paste_editor.is_some()
+            || self.tmux_prompt.is_some()
+        {
+            return false;
+        }
+        if self.shell_integration_status.detected {
+            self.autosuggest_prompt_active
+                && matches!(
+                    self.shell_integration_status.state,
+                    ShellIntegrationLifecycleState::Prompt
+                )
+        } else {
+            true
+        }
     }
 
     pub fn command_marks(&self) -> Vec<TerminalCommandMark> {
@@ -2309,6 +2332,7 @@ impl TerminalPane {
         }
         if !next_settings.current_directory_awareness_enabled {
             self.pending_cwd = None;
+            self.pending_pwd_command = None;
             self.cwd_shell_integration_status = TerminalCwdShellIntegrationStatus::Disabled;
         } else if !self.settings.current_directory_awareness_enabled {
             self.cwd_shell_integration_status = TerminalCwdShellIntegrationStatus::NotAttempted;
@@ -3955,6 +3979,9 @@ impl TerminalPane {
             cx.emit(TerminalPaneEvent::CurrentDirectoryChanged);
             needs_notify = true;
         }
+        if self.try_resolve_pending_pwd_command(cx) {
+            needs_notify = true;
+        }
         if needs_notify {
             cx.notify();
         }
@@ -4680,6 +4707,7 @@ impl TerminalPane {
                 // terminal parser receives a valid directory report.
                 self.cwd_shell_integration_status = TerminalCwdShellIntegrationStatus::Active;
                 self.pending_cwd = None;
+                self.pending_pwd_command = None;
                 self.cwd_host = host;
                 cx.emit(TerminalPaneEvent::CurrentDirectoryChanged);
                 TerminalEventEffect::notify()
@@ -5006,6 +5034,7 @@ impl TerminalPane {
         cx: &mut Context<Self>,
     ) {
         if !self.settings.current_directory_awareness_enabled || self.cwd_is_shell_integrated() {
+            self.pending_pwd_command = None;
             return;
         }
         let cwd = self
@@ -5016,12 +5045,53 @@ impl TerminalPane {
         if let Some(next_cwd) = cwd_after_simple_cd_command(command, cwd) {
             // The pending state lets the UI follow a submitted simple `cd`
             // immediately without treating terminal viewport text as evidence.
+            self.pending_pwd_command = None;
             self.set_pending_current_working_directory_from_terminal_action(
                 next_cwd,
                 command.to_string(),
                 cx,
             );
+            return;
         }
+        if oxideterm_environment::is_simple_pwd_command(command) {
+            self.pending_pwd_command = Some(command.trim().to_string());
+            self.wake_terminal_scheduler();
+        } else {
+            self.pending_pwd_command = None;
+        }
+    }
+
+    fn try_resolve_pending_pwd_command(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(command) = self.pending_pwd_command.clone() else {
+            return false;
+        };
+        if self.cwd_is_shell_integrated() {
+            self.pending_pwd_command = None;
+            return false;
+        }
+        // Only the still-open mark for this submission. Matching a prior closed
+        // `pwd` would revive a stale path before the new output arrives.
+        let Some(mark) = self.command_marks.iter().rev().find(|mark| {
+            !mark.is_closed
+                && !mark.stale
+                && command_mark_allows_cwd_fallback(mark.exit_code)
+                && mark
+                    .command
+                    .as_deref()
+                    .map(str::trim)
+                    .is_some_and(|value| value == command)
+        }) else {
+            return false;
+        };
+        let mark = mark.clone();
+        let output = self.terminal.lock().command_output_text(&mark);
+        let Some(cwd) = oxideterm_environment::cwd_from_simple_pwd_output(&command, &output) else {
+            return false;
+        };
+        self.pending_pwd_command = None;
+        self.set_current_working_directory_from_terminal_action(cwd, cx);
+        cx.emit(TerminalPaneEvent::FollowSftpToCurrentDirectory);
+        true
     }
 
     fn cwd_is_shell_integrated(&self) -> bool {
@@ -7120,15 +7190,11 @@ mod tests {
         });
         pane.update(cx, |pane, cx| {
             pane.test_accepts_input = true;
-            assert!(!pane.can_sync_working_directory(), "unknown prompt");
-            pane.handle_terminal_event(
-                TerminalEvent::CwdChanged {
-                    cwd: "/work".into(),
-                    host: None,
-                },
-                cx,
+            // Without shell integration, an empty interactive line can receive `cd`.
+            assert!(
+                pane.can_sync_working_directory(),
+                "idle shell without integration"
             );
-            assert!(pane.can_sync_working_directory(), "empty prompt");
             pane.settings.current_directory_awareness_enabled = false;
             assert!(
                 pane.can_sync_working_directory(),
@@ -7145,31 +7211,61 @@ mod tests {
             }
             pane.observe_autosuggest_input_bytes(b"cat > output", cx);
             assert!(!pane.can_sync_working_directory(), "unfinished command");
-            pane.observe_autosuggest_input_bytes(b"\r", cx);
-            assert!(
-                !pane.can_sync_working_directory(),
-                "running foreground command"
-            );
+            pane.input_tracker.reset();
             pane.handle_terminal_event(
-                TerminalEvent::CwdChanged {
-                    cwd: "/work".into(),
-                    host: None,
-                },
+                TerminalEvent::ShellIntegration(oxideterm_terminal::ShellIntegrationEvent {
+                    kind: oxideterm_terminal::ShellIntegrationEventKind::PromptStart,
+                    source: oxideterm_terminal::ShellIntegrationSource::Osc133,
+                    line: 0,
+                    col: 0,
+                    sequence: String::new(),
+                    raw: String::new(),
+                    command: None,
+                    exit_code: None,
+                }),
                 cx,
             );
-            pane.observe_autosuggest_input_bytes(b"\x1b[A", cx);
+            assert!(
+                pane.can_sync_working_directory(),
+                "integrated empty prompt"
+            );
+            pane.handle_terminal_event(
+                TerminalEvent::ShellIntegration(oxideterm_terminal::ShellIntegrationEvent {
+                    kind: oxideterm_terminal::ShellIntegrationEventKind::OutputStart,
+                    source: oxideterm_terminal::ShellIntegrationSource::Osc133,
+                    line: 0,
+                    col: 0,
+                    sequence: String::new(),
+                    raw: String::new(),
+                    command: None,
+                    exit_code: None,
+                }),
+                cx,
+            );
+            assert!(
+                !pane.can_sync_working_directory(),
+                "integrated command output"
+            );
+            pane.handle_terminal_event(
+                TerminalEvent::ShellIntegration(oxideterm_terminal::ShellIntegrationEvent {
+                    kind: oxideterm_terminal::ShellIntegrationEventKind::PromptStart,
+                    source: oxideterm_terminal::ShellIntegrationSource::Osc133,
+                    line: 0,
+                    col: 0,
+                    sequence: String::new(),
+                    raw: String::new(),
+                    command: None,
+                    exit_code: None,
+                }),
+                cx,
+            );
+            pane.input_tracker.invalidate();
             assert!(
                 !pane.can_sync_working_directory(),
                 "shell history is untracked"
             );
-            pane.observe_autosuggest_input_bytes(b"\r", cx);
-            pane.handle_terminal_event(
-                TerminalEvent::CwdChanged {
-                    cwd: "/work".into(),
-                    host: None,
-                },
-                cx,
-            );
+            pane.input_tracker.reset();
+            pane.autosuggest_prompt_active = true;
             pane.privilege_prompt_tracker.observe_terminal_prompt_event(
                 oxideterm_terminal::TerminalPrivilegePromptEvent::Visible {
                     prompt: oxideterm_terminal::detect_terminal_privilege_prompt(

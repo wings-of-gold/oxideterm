@@ -11,7 +11,7 @@ pub use local::{
 };
 pub use model::{
     CurrentDirectoryEntry, CurrentDirectoryEntryKind, CurrentDirectoryKey, CurrentDirectoryScope,
-    CurrentDirectorySnapshot, CurrentDirectorySource, current_directory_cd_command,
-    current_directory_parent, current_directory_report_command,
-    current_directory_shell_path_argument,
+    CurrentDirectorySnapshot, CurrentDirectorySource, cwd_from_simple_pwd_output,
+    current_directory_cd_command, current_directory_parent, current_directory_report_command,
+    current_directory_shell_path_argument, is_simple_pwd_command,
 };

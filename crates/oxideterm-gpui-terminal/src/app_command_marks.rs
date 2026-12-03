@@ -15,17 +15,35 @@ impl TerminalPane {
         }
         // OSC 7 owns cwd updates once it has actually reported a cwd. Some
         // shells emit command marks without cwd metadata; keep simple `cd`
-        // actions usable for those partially integrated sessions.
+        // and `pwd` actions usable for those partially integrated sessions.
         if self.cwd_is_shell_integrated() {
             return;
         }
         let Some(command) = mark.command.as_deref() else {
             return;
         };
-        let Some(cwd) = cwd_after_simple_cd_command(command, self.cwd.as_deref()) else {
+        if let Some(cwd) = cwd_after_simple_cd_command(command, self.cwd.as_deref()) {
+            self.set_current_working_directory_from_terminal_action(cwd, cx);
+            return;
+        }
+        if !oxideterm_environment::is_simple_pwd_command(command) {
+            return;
+        }
+        let output = self.terminal.lock().command_output_text(mark);
+        let Some(cwd) = oxideterm_environment::cwd_from_simple_pwd_output(command, &output) else {
             return;
         };
+        // Live open-mark resolution may already have applied this `pwd` and
+        // asked Workspace to follow SFTP; do not navigate twice.
+        let already_followed =
+            self.pending_pwd_command.is_none() && self.cwd.as_deref() == Some(cwd.as_str());
+        self.pending_pwd_command = None;
+        if already_followed {
+            return;
+        }
         self.set_current_working_directory_from_terminal_action(cwd, cx);
+        // Point the matching SFTP surface at the path the user just printed.
+        cx.emit(TerminalPaneEvent::FollowSftpToCurrentDirectory);
     }
 
     fn apply_pending_cwd_from_closed_command_mark(

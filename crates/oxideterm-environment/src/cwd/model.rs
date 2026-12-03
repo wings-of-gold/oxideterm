@@ -168,6 +168,43 @@ pub fn current_directory_cd_command(path: &str) -> Option<String> {
     ))
 }
 
+/// Return true when the submitted command is a simple `pwd` probe.
+pub fn is_simple_pwd_command(command: &str) -> bool {
+    let command = command.trim();
+    matches!(command, "pwd" | "pwd -P" | "/bin/pwd" | "/usr/bin/pwd")
+}
+
+/// Parse a cwd path from the output of a simple `pwd` command.
+///
+/// Accepts a single absolute path line (optional trailing newline). Rejects
+/// multi-line payloads and relative paths so prompt chrome is not treated as cwd.
+pub fn cwd_from_simple_pwd_output(command: &str, output: &str) -> Option<String> {
+    if !is_simple_pwd_command(command) {
+        return None;
+    }
+    let mut lines = output
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    let path = lines.next()?;
+    if lines.next().is_some() {
+        return None;
+    }
+    if !(path.starts_with('/') || path.starts_with('~') || looks_like_windows_absolute_path(path))
+    {
+        return None;
+    }
+    normalize_current_directory_path(path)
+}
+
+fn looks_like_windows_absolute_path(path: &str) -> bool {
+    let mut chars = path.chars();
+    matches!(
+        (chars.next(), chars.next(), chars.next()),
+        (Some(drive), Some(':'), Some('/' | '\\')) if drive.is_ascii_alphabetic()
+    )
+}
+
 /// Build the active-shell command that reports cwd through OSC 7.
 pub fn current_directory_report_command() -> &'static str {
     "___oxide_cwd=${PWD:-$(pwd)}; ___oxide_host=${HOSTNAME:-$(hostname 2>/dev/null || printf localhost)}; ___oxide_path=$(printf '%s' \"$___oxide_cwd\" | awk 'BEGIN{for(i=0;i<256;i++)ord[sprintf(\"%c\",i)]=i}{for(i=1;i<=length($0);i++){c=substr($0,i,1);if(c~/[A-Za-z0-9._~\\/:@-]/)printf \"%s\",c;else printf \"%%%02X\",ord[c]}}'); printf '\\033]7;file://%s%s\\007' \"$___oxide_host\" \"$___oxide_path\"; unset ___oxide_cwd ___oxide_host ___oxide_path"
@@ -300,5 +337,23 @@ mod tests {
     fn entry_rejects_control_names() {
         assert!(CurrentDirectoryEntry::new("ok", "/tmp/ok").is_some());
         assert!(CurrentDirectoryEntry::new("bad\nname", "/tmp/bad").is_none());
+    }
+
+    #[test]
+    fn pwd_output_accepts_a_single_absolute_path_line() {
+        assert!(is_simple_pwd_command("pwd"));
+        assert!(is_simple_pwd_command(" pwd -P "));
+        assert!(!is_simple_pwd_command("pwd /tmp"));
+        assert_eq!(
+            cwd_from_simple_pwd_output("pwd", "/root/tools/docker\n").as_deref(),
+            Some("/root/tools/docker")
+        );
+        assert_eq!(
+            cwd_from_simple_pwd_output("pwd -P", "C:\\Users\\ops\r\n").as_deref(),
+            Some("C:\\Users\\ops")
+        );
+        assert!(cwd_from_simple_pwd_output("pwd", "relative\n").is_none());
+        assert!(cwd_from_simple_pwd_output("pwd", "/a\n/b\n").is_none());
+        assert!(cwd_from_simple_pwd_output("echo hi", "/tmp\n").is_none());
     }
 }

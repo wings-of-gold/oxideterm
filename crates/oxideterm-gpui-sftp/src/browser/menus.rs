@@ -26,6 +26,7 @@ impl SftpBrowserView {
                 self.i18n.t("sftp.context.rename"),
                 self.i18n.t("sftp.context.copy_path"),
                 self.i18n.t("sftp.context.delete"),
+                self.i18n.t("sftp.context.sync_directory_to_terminal"),
                 self.i18n.t("sftp.context.new_folder"),
             ]
             .iter()
@@ -248,6 +249,30 @@ impl SftpBrowserView {
             ))
         })
         .child(context_menu_separator(&self.tokens))
+        .when(
+            menu.pane == SftpPane::Remote && self.can_sync_terminal,
+            |menu_el| {
+                let sync_path = self.sftp_terminal_sync_target_path(cx);
+                let sync_disabled = sync_path.is_empty();
+                menu_el.child(self.render_sftp_context_menu_guarded_item(
+                    LucideIcon::FolderSync,
+                    self.i18n.t("sftp.context.sync_directory_to_terminal"),
+                    false,
+                    sync_disabled,
+                    pane_loading,
+                    has_background,
+                    move |this, _event, window, cx| {
+                        let path = this.sftp_terminal_sync_target_path(cx);
+                        this.send(
+                            SftpBrowserRequest::SyncTerminalDirectory(path),
+                            Some(window),
+                            cx,
+                        );
+                    },
+                    cx,
+                ))
+            },
+        )
         .child(self.render_sftp_context_menu_guarded_item(
             LucideIcon::FolderOpen,
             self.i18n.t("sftp.context.new_folder"),

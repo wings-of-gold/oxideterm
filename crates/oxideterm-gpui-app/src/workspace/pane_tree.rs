@@ -440,6 +440,9 @@ impl WorkspaceApp {
                     cx.notify();
                 }
             }
+            TerminalPaneEvent::FollowSftpToCurrentDirectory => {
+                self.follow_sftp_to_terminal_pane_directory(pane_id, cx);
+            }
             TerminalPaneEvent::RecordingStatusChanged => {
                 if self.active_pane_id(cx) == Some(pane_id) {
                     self.sync_active_terminal_recording_elapsed_tick(cx);

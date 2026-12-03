@@ -394,6 +394,76 @@ impl WorkspaceApp {
         cx.notify();
     }
 
+    /// Follow a terminal `pwd` result into the SFTP surface bound to that pane's node.
+    pub(in crate::workspace) fn follow_sftp_to_terminal_pane_directory(
+        &mut self,
+        pane_id: PaneId,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.terminal_current_directory_awareness_enabled() {
+            return;
+        }
+        let Some(session_id) = self.session_id_for_pane(pane_id, cx) else {
+            return;
+        };
+        let Some(node_id) = self
+            .workspace_runtime
+            .read(cx)
+            .ssh_terminal_node_id(session_id)
+            .cloned()
+        else {
+            return;
+        };
+        let Some(pane) = self.tab_host.read(cx).panes().get(&pane_id).cloned() else {
+            return;
+        };
+        let Some(path) = super::super::terminal_cwd::terminal_cwd_snapshot_from_pane(
+            CurrentDirectoryScope::ssh_node(node_id.0.clone()),
+            pane.read(cx),
+        )
+        .map(|snapshot| snapshot.path().to_string()) else {
+            return;
+        };
+        let surface = if self.embedded_sftp_node_id.as_ref() == Some(&node_id) {
+            if !self.sidebar_hosts_embedded_sftp() {
+                self.set_sidebar_section(SidebarSection::Sessions, cx);
+            }
+            SftpSurfaceId::Sidebar
+        } else if let Some((tab_id, _)) = self
+            .sftp_tab_nodes
+            .iter()
+            .find(|(_, existing)| *existing == &node_id)
+        {
+            SftpSurfaceId::Tab(*tab_id)
+        } else {
+            // Cwd is already on the pane; reveal lights up once SFTP opens for this node.
+            cx.notify();
+            return;
+        };
+        let _scope = self.enter_sftp_surface(surface);
+        if let SftpSurfaceId::Tab(tab_id) = surface {
+            self.activate_sftp_view_for_node(tab_id, &node_id, cx);
+        } else {
+            self.activate_embedded_sftp_sidebar_if_visible(cx);
+        }
+        let already_at_path = self.sftp_view().read(cx).remote_path.trim() == path.trim();
+        self.sftp_view().update(cx, |sftp, cx| {
+            sftp.clear_input_focus(cx);
+            sftp.dismiss_context_menu(cx);
+            sftp.active_pane = SftpPane::Remote;
+            cx.notify();
+        });
+        self.ime_marked_text = None;
+        self.clear_ime_selection();
+        if already_at_path {
+            // Cwd chrome still needs a refresh; avoid a redundant remote listing.
+            cx.notify();
+            return;
+        }
+        self.set_sftp_path(SftpPane::Remote, path, cx);
+        cx.notify();
+    }
+
     pub(in crate::workspace) fn open_sftp_tab(
         &mut self,
         node_id: NodeId,
